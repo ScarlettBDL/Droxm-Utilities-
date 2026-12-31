@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         root.removeAllViews()
         if (!Shizuku.pingBinder()) { title("Shizuku no está activo"); button("Reintentar") { build() }; return }
         if (!Shell.ready()) { button("Dar permiso de Shizuku") { Shizuku.requestPermission(1) }; return }
-        screen(); apps(); battery(); network(); terminal()
+        screen(); captures(); apps(); battery(); network(); terminal()
     }
 
     // ---------- Secciones ----------
@@ -61,6 +61,14 @@ class MainActivity : Activity() {
         toggle("Modo juego (Hz máx. + rendimiento)", null, { getSharedPreferences("p", MODE_PRIVATE).getBoolean("game", false) },
             Shell.game(true, rates.last()), Shell.game(false, rates.last())) {
             getSharedPreferences("p", MODE_PRIVATE).edit().putBoolean("game", it).apply() }
+    }
+
+    private fun captures() {
+        title("Capturas")
+        button("Captura segura en 5 s") {
+            toast("Andá a la app que querés capturar")
+            exec(SecureCapture.command(applicationInfo.sourceDir, 5))
+        }
     }
 
     private fun apps() {
