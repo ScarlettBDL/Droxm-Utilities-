@@ -68,8 +68,59 @@ object Games {
         a.risky("wm size ${w}x$h; wm density ${nativeDpi * w / nativeW}", "wm size reset; wm density reset")
     }
 
+    /**
+     * Cambia la resolución, abre el juego y deja un vigilante en el shell que la restaura al salir.
+     * setsid lo mantiene vivo aunque Android cierre esta app.
+     */
+    private fun launch(a: Activity, p: String, w: Int, h: Int) = withScreen(a) { nativeW, _, nativeDpi ->
+        val game = a.packageManager.getLaunchIntentForPackage(p)
+        if (game == null) { a.toast("No se puede abrir ese juego"); return@withScreen }
+        a.bg(watcher(p, w, h, nativeDpi * w / nativeW)) { out ->
+            if (out.endsWith("OKDROXM")) a.startActivity(game) else a.show("No se pudo cambiar la resolución.\n$out")
+        }
+    }
+
+    /** Se restaura tras 3 revisiones seguidas (unos 6 s) con el juego fuera de pantalla. */
+    fun watcher(p: String, w: Int, h: Int, dpi: Int): String {
+        val pid = "/data/local/tmp/droxm_watch"
+        val loop = "echo $$ > $pid; sleep 6; miss=0; while [ \$miss -lt 3 ]; do " +
+            "if dumpsys activity activities | grep ResumedActivity | grep -qF \" $p/\"; then miss=0; " +
+            "else miss=\$((miss+1)); fi; sleep 2; done; wm size reset; wm density reset; rm -f $pid"
+        return "[ -f $pid ] && kill \$(cat $pid) 2>/dev/null; " +
+            "wm size ${w}x$h && wm density $dpi && " +
+            "{ setsid nohup sh -c '$loop' </dev/null >/dev/null 2>&1 & echo OKDROXM; }"
+    }
+
+    private fun pixels(a: Activity, root: LinearLayout, refresh: () -> Unit) {
+        root.title("Píxeles por juego")
+        root.note("Abrí el juego desde acá. Al salir, la pantalla vuelve sola a la normal.")
+        fun assign(p: String) = a.ask("Ancho x alto, ej. 1080x1920", initial = prefs(a).getString("px_$p", "")!!) { v ->
+            val size = parse(v.lowercase().replace(" ", ""))
+            if (size == null) a.toast("Formato no válido")
+            else { prefs(a).edit().putString("px_$p", "${size.first}x${size.second}").apply(); refresh() }
+        }
+        root.button("Asignar resolución a un juego") {
+            AppPicker.show(a, "Apps", mark = { if (it.category == ApplicationInfo.CATEGORY_GAME) "🎮" else "" }) {
+                assign(it.packageName)
+            }
+        }
+        prefs(a).all.keys.filter { it.startsWith("px_") }.map { it.removePrefix("px_") }.forEach { p ->
+            val value = prefs(a).getString("px_$p", "")!!
+            root.button("▶ ${label(a, p)}: $value") {
+                a.pick(listOf("Abrir", "Cambiar resolución", "Quitar")) { i ->
+                    when (i) {
+                        0 -> parse(value)?.let { (w, h) -> launch(a, p, w, h) }
+                        1 -> assign(p)
+                        else -> { prefs(a).edit().remove("px_$p").apply(); refresh() }
+                    }
+                }
+            }
+        }
+    }
+
     fun build(a: Activity, root: LinearLayout, refresh: () -> Unit) {
         screen(a, root, refresh)
+        pixels(a, root, refresh)
         root.title("Resolución por juego")
         root.note("El juego se cierra al aplicar. No todos los juegos ni teléfonos lo respetan.")
         root.button("Elegir juego") {
