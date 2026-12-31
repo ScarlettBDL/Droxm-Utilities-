@@ -162,8 +162,7 @@ class MainActivity : Activity() {
 
     private fun files() {
         title("Archivos")
-        listOf("Almacenamiento" to "/sdcard", "Android/data" to "/sdcard/Android/data", "Android/obb" to "/sdcard/Android/obb")
-            .forEach { (name, path) -> button(name) { startActivity(Intent(this, FilesActivity::class.java).putExtra("path", path)) } }
+        button("Abrir explorador") { startActivity(Intent(this, FilesActivity::class.java)) }
     }
 
     private fun battery() {
