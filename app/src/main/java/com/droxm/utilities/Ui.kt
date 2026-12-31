@@ -46,3 +46,14 @@ fun LinearLayout.button(s: String, f: () -> Unit) =
 /** Apps que no se pueden congelar, desinstalar ni dejar sin internet. */
 fun Activity.isVital(p: String) = p == packageName || p == "android" || listOf("systemui", "shizuku", "settings",
     "launcher", "inputmethod", "dialer", "telephony", "packageinstaller", "permissioncontroller").any { it in p }
+
+/** Revierte en 15 s si no se confirma; el temporizador vive en el shell. */
+fun Activity.risky(apply: String, reset: String) {
+    val flag = "/data/local/tmp/droxm_ok_${System.currentTimeMillis()}"
+    Thread { Shell.run("$apply; sleep 15; [ -f $flag ] || $reset; rm -f $flag") }.start()
+    val d = AlertDialog.Builder(this).setMessage("¿Mantener el cambio? Se revierte en 15 s.")
+        .setCancelable(false)
+        .setPositiveButton("Mantener") { _, _ -> bg("touch $flag") {} }
+        .setNegativeButton("Revertir") { _, _ -> exec(reset) }.show()
+    window.decorView.postDelayed({ if (d.isShowing) d.dismiss() }, 14000)
+}

@@ -16,7 +16,30 @@ object Games {
         c.packageManager.getApplicationInfo(p, 0).loadLabel(c.packageManager).toString()
     }.getOrDefault(p)
 
+    /** Renderiza con más píxeles que el panel y el sistema los reduce (supersampling). */
+    private fun screen(a: Activity, root: LinearLayout) {
+        root.title("Más píxeles (toda la pantalla)")
+        root.note("Se ve más nítido, pero gasta más batería y puede bajar los FPS. Volvé a Normal al terminar.")
+        listOf(115, 130, 150).forEach { percent ->
+            root.button("$percent%") {
+                a.bg("wm size; wm density") { out ->
+                    val size = Regex("Physical size: (\\d+)x(\\d+)").find(out)
+                    val dpi = Regex("Physical density: (\\d+)").find(out)
+                    if (size == null || dpi == null) a.show("No se pudo leer la pantalla.\n$out")
+                    else {
+                        fun scale(v: String) = v.toInt() * percent / 100
+                        // El DPI sube igual que la resolución para que todo conserve su tamaño.
+                        a.risky("wm size ${scale(size.groupValues[1])}x${scale(size.groupValues[2])}; " +
+                            "wm density ${scale(dpi.groupValues[1])}", "wm size reset; wm density reset")
+                    }
+                }
+            }
+        }
+        root.button("Normal") { a.exec("wm size reset; wm density reset") }
+    }
+
     fun build(a: Activity, root: LinearLayout, refresh: () -> Unit) {
+        screen(a, root)
         root.title("Resolución por juego")
         root.note("El juego se cierra al aplicar. No todos los juegos ni teléfonos lo respetan.")
         root.button("Elegir juego") {

@@ -238,15 +238,4 @@ class MainActivity : Activity() {
         }
         bg(check) { sw.isChecked = isOn(it); save(isOn(it)); listen() }
     }
-
-    /** Revierte en 15 s si no se confirma; el temporizador vive en el shell. */
-    private fun risky(apply: String, reset: String) {
-        val flag = "/data/local/tmp/droxm_ok_${System.currentTimeMillis()}"
-        Thread { Shell.run("$apply; sleep 15; [ -f $flag ] || $reset; rm -f $flag") }.start()
-        val d = AlertDialog.Builder(this).setMessage("¿Mantener el cambio? Se revierte en 15 s.")
-            .setCancelable(false)
-            .setPositiveButton("Mantener") { _, _ -> bg("touch $flag") {} }
-            .setNegativeButton("Revertir") { _, _ -> exec(reset) }.show()
-        root.postDelayed({ if (d.isShowing) d.dismiss() }, 14000)
-    }
 }
