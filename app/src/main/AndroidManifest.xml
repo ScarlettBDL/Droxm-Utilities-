@@ -1,11 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
   <queries><package android:name="moe.shizuku.privileged.api"/></queries>
   <application android:label="Droxm Utilities" android:theme="@android:style/Theme.DeviceDefault.DayNight">
     <activity android:name=".MainActivity" android:exported="true"
       android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|uiMode|fontScale">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
+    <activity android:name=".FilesActivity" android:exported="false"
+      android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|uiMode|fontScale"/>
     <service android:name=".GameTile" android:exported="true" android:label="Modo juego"
       android:icon="@android:drawable/ic_media_play" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>

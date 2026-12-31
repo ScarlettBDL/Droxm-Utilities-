@@ -3,25 +3,39 @@ package com.droxm.utilities
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
-import android.text.InputType
-import android.view.View
 import android.widget.*
 import rikka.shizuku.Shizuku
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
-    private val perm = Shizuku.OnRequestPermissionResultListener { _, _ -> build() }
-    private val binder = Shizuku.OnBinderReceivedListener { build() }
+    private lateinit var tabs: LinearLayout
+    private var tab = 0
+    private val tabNames = listOf("Pantalla", "Apps", "Juegos", "Red", "Sistema")
+    private val perm = Shizuku.OnRequestPermissionResultListener { _, _ -> start() }
+    private val binder = Shizuku.OnBinderReceivedListener { start() }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 80) }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
+        tab = s?.getInt("tab") ?: 0
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 16, 40, 80) }
+        tabs = LinearLayout(this)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            addView(HorizontalScrollView(context).apply { addView(tabs) })
+            addView(ScrollView(context).apply { addView(root) })
+        }
+        setContentView(page)
         Shizuku.addRequestPermissionResultListener(perm)
-        build()
+        start()
         Shizuku.addBinderReceivedListener(binder)
     }
+
+    override fun onSaveInstanceState(out: Bundle) { out.putInt("tab", tab); super.onSaveInstanceState(out) }
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(perm)
@@ -29,11 +43,29 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun start() {
+        if (Shizuku.pingBinder() && Shell.ready()) Firewall.reapply(this)
+        build()
+    }
+
     private fun build() {
         root.removeAllViews()
-        if (!Shizuku.pingBinder()) { title("Shizuku no está activo"); button("Reintentar") { build() }; return }
+        tabs.removeAllViews()
+        if (!Shizuku.pingBinder()) { title("Shizuku no está activo"); button("Reintentar") { start() }; return }
         if (!Shell.ready()) { button("Dar permiso de Shizuku") { Shizuku.requestPermission(1) }; return }
-        screen(); captures(); apps(); battery(); network(); terminal()
+        tabNames.forEachIndexed { i, name ->
+            tabs.addView(Button(this).apply {
+                text = name; isAllCaps = false; alpha = if (i == tab) 1f else 0.5f
+                setOnClickListener { tab = i; build() }
+            })
+        }
+        when (tab) {
+            0 -> screen()
+            1 -> apps()
+            2 -> Games.build(this, root) { if (tab == 2) build() }
+            3 -> { network(); Firewall.build(this, root) { if (tab == 3) build() } }
+            else -> { captures(); files(); battery(); terminal() }
+        }
     }
 
     // ---------- Secciones ----------
@@ -43,7 +75,7 @@ class MainActivity : Activity() {
             val n = v.toIntOrNull()
             if (n != null && n in 120..640) risky("wm density $n", "wm density reset") else toast("Valor no válido")
         } }
-        button("Cambiar resolución") { ask("Ancho x alto, ej. 720x1600", false) { v ->
+        button("Cambiar resolución") { ask("Ancho x alto, ej. 720x1600") { v ->
             val m = Regex("(\\d{3,4})x(\\d{3,4})").matchEntire(v)
             if (m != null && m.groupValues.drop(1).all { it.toInt() in 480..3840 })
                 risky("wm size $v", "wm size reset") else toast("Formato no válido")
@@ -82,16 +114,21 @@ class MainActivity : Activity() {
     private fun apps() {
         title("Apps")
         button("Gestionar una app") {
-            bg("pm list packages") { out ->
-                val list = out.lines().map { it.removePrefix("package:") }.filter { it.isNotBlank() }.sorted()
-                pick(list) { manage(list[it]) }
-            }
+            AppPicker.show(this, "Apps", mark = { if (it.enabled) "" else "❄️" }) { manage(it.packageName) }
         }
         button("Instalar APK / APKS / XAPK") {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
         }
-        button("Restaurar app desinstalada") { ask("Nombre del paquete", false) { if (valid(it)) exec("cmd package install-existing $it") } }
+        button("Ver apps congeladas") {
+            AppPicker.show(this, "Congeladas", { !it.enabled }) { exec("pm enable ${it.packageName}") }
+        }
+        button("Restaurar app desinstalada") { ask("Nombre del paquete") { if (valid(it)) exec("cmd package install-existing $it") } }
         button("Limpiar caché de todas las apps") { exec("pm trim-caches 999G") }
+        button("Optimizar todas las apps") {
+            confirm("Puede tardar varios minutos y calentar el teléfono. ¿Seguir?") {
+                toast("Optimizando…"); exec("cmd package compile -m speed-profile -a")
+            }
+        }
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -106,30 +143,55 @@ class MainActivity : Activity() {
 
     private fun manage(p: String) {
         val actions = listOf("Congelar", "Descongelar", "Forzar cierre", "Desinstalar", "Extraer APK",
-            "Bloquear en segundo plano", "Permitir en segundo plano", "Dar permiso", "Quitar permiso")
+            "Bloquear en segundo plano", "Permitir en segundo plano", "Optimizar (abre más rápido)", "Dar permiso", "Quitar permiso")
         pick(actions) { i ->
-            val vital = p == packageName || p == "android" || listOf("systemui", "shizuku", "settings",
-                "launcher", "inputmethod", "dialer", "telephony", "packageinstaller", "permissioncontroller").any { it in p }
             when (i) {
-                0 -> if (vital) toast("App crítica: bloqueado") else confirm("¿Congelar $p?") { exec("pm disable-user --user 0 $p") }
+                0 -> if (isVital(p)) toast("App crítica: bloqueado") else confirm("¿Congelar $p?") { exec("pm disable-user --user 0 $p") }
                 1 -> exec("pm enable $p")
                 2 -> exec("am force-stop $p")
-                3 -> if (vital) toast("App crítica: bloqueado") else confirm("¿Desinstalar $p?") { exec("pm uninstall --user 0 $p") }
+                3 -> if (isVital(p)) toast("App crítica: bloqueado") else confirm("¿Desinstalar $p?") { exec("pm uninstall --user 0 $p") }
                 4 -> exec("d=/sdcard/Download/$p; mkdir -p \$d; for f in \$(pm path $p | cut -d: -f2); do cp \$f \$d/; done; echo Guardado en \$d")
                 5 -> exec("cmd appops set $p RUN_ANY_IN_BACKGROUND ignore")
                 6 -> exec("cmd appops set $p RUN_ANY_IN_BACKGROUND allow")
-                else -> ask("Permiso, ej. android.permission.WRITE_SECURE_SETTINGS", false) {
-                    if (valid(it)) exec("pm ${if (i == 7) "grant" else "revoke"} $p $it") }
+                7 -> { toast("Optimizando…"); exec("cmd package compile -m speed -f $p") }
+                else -> ask("Permiso, ej. android.permission.WRITE_SECURE_SETTINGS") {
+                    if (valid(it)) exec("pm ${if (i == 8) "grant" else "revoke"} $p $it") }
             }
         }
     }
 
+    private fun files() {
+        title("Archivos")
+        listOf("Almacenamiento" to "/sdcard", "Android/data" to "/sdcard/Android/data", "Android/obb" to "/sdcard/Android/obb")
+            .forEach { (name, path) -> button(name) { startActivity(Intent(this, FilesActivity::class.java).putExtra("path", path)) } }
+    }
+
     private fun battery() {
         title("Batería y rendimiento")
+        button("Info de la batería") { batteryInfo() }
         toggle("Ahorro de batería", "settings get global low_power", { it == "1" }, "cmd power set-mode 1", "cmd power set-mode 0")
         toggle("Forzar Doze", "dumpsys deviceidle get deep", { it == "IDLE" }, "dumpsys deviceidle force-idle", "dumpsys deviceidle unforce")
         button("Activar rendimiento fijo") { exec("cmd power set-fixed-performance-mode-enabled true") }
         button("Desactivar rendimiento fijo") { exec("cmd power set-fixed-performance-mode-enabled false") }
+    }
+
+    private fun batteryInfo() {
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+        val health = when (i.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "Buena"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Sobrecalentada"
+            BatteryManager.BATTERY_HEALTH_DEAD -> "Muerta"
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Sobrevoltaje"
+            BatteryManager.BATTERY_HEALTH_COLD -> "Fría"
+            else -> "Desconocida"
+        }
+        val cycles = if (Build.VERSION.SDK_INT >= 34) i.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) else -1
+        show("Nivel: ${i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)}%\n" +
+            "Temperatura: ${i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0} °C\n" +
+            "Voltaje: ${i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)} mV\n" +
+            "Estado: $health\n" +
+            "Ciclos: ${if (cycles >= 0) cycles.toString() else "no informado"}\n" +
+            "Tipo: ${i.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "?"}")
     }
 
     private fun network() {
@@ -145,21 +207,14 @@ class MainActivity : Activity() {
 
     private fun terminal() {
         title("Terminal")
-        button("Ejecutar comando") { ask("Comando", false) { exec(it) } }
+        button("Ejecutar comando") { ask("Comando") { exec(it) } }
     }
 
     // ---------- Utilidades ----------
     private fun valid(s: String) = Regex("[A-Za-z0-9._]+").matches(s).also { if (!it) toast("Nombre no válido") }
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-    private fun add(v: View) = root.addView(v)
-    private fun title(s: String) = add(TextView(this).apply { text = s; textSize = 22f; setPadding(0, 40, 0, 16) })
-    private fun button(s: String, f: () -> Unit) = add(Button(this).apply { text = s; isAllCaps = false; setOnClickListener { f() } })
-
-    private fun bg(cmd: String, done: (String) -> Unit) {
-        Thread { val r = Shell.run(cmd); runOnUiThread { if (!isDestroyed) done(r) } }.start()
-    }
-    private fun exec(cmd: String) = bg(cmd) { if (it.isNotBlank()) show(it) else toast("Hecho") }
-    private fun show(s: String) { AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK", null).show() }
+    private fun add(v: android.view.View) = root.addView(v)
+    private fun title(s: String) = root.title(s)
+    private fun button(s: String, f: () -> Unit) = root.button(s, f)
 
     /** Después de cambiar, vuelve a leer el estado real: si falló, el switch regresa y avisa. */
     private fun toggle(label: String, check: String, isOn: (String) -> Boolean, on: String, off: String, save: (Boolean) -> Unit = {}) {
@@ -182,19 +237,6 @@ class MainActivity : Activity() {
             }
         }
         bg(check) { sw.isChecked = isOn(it); save(isOn(it)); listen() }
-    }
-
-    private fun ask(hint: String, number: Boolean, ok: (String) -> Unit) {
-        val e = EditText(this).apply { this.hint = hint; if (number) inputType = InputType.TYPE_CLASS_NUMBER }
-        AlertDialog.Builder(this).setTitle(hint).setView(e)
-            .setPositiveButton("Aceptar") { _, _ -> ok(e.text.toString().trim()) }
-            .setNegativeButton("Cancelar", null).show()
-    }
-    private fun pick(items: List<String>, f: (Int) -> Unit) {
-        AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, i -> f(i) }.show()
-    }
-    private fun confirm(s: String, f: () -> Unit) {
-        AlertDialog.Builder(this).setMessage(s).setPositiveButton("Sí") { _, _ -> f() }.setNegativeButton("No", null).show()
     }
 
     /** Revierte en 15 s si no se confirma; el temporizador vive en el shell. */
