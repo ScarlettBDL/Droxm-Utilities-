@@ -16,30 +16,60 @@ object Games {
         c.packageManager.getApplicationInfo(p, 0).loadLabel(c.packageManager).toString()
     }.getOrDefault(p)
 
-    /** Renderiza con más píxeles que el panel y el sistema los reduce (supersampling). */
-    private fun screen(a: Activity, root: LinearLayout) {
-        root.title("Más píxeles (toda la pantalla)")
-        root.note("Se ve más nítido, pero gasta más batería y puede bajar los FPS. Volvé a Normal al terminar.")
-        listOf(115, 130, 150).forEach { percent ->
-            root.button("$percent%") {
-                a.bg("wm size; wm density") { out ->
-                    val size = Regex("Physical size: (\\d+)x(\\d+)").find(out)
-                    val dpi = Regex("Physical density: (\\d+)").find(out)
-                    if (size == null || dpi == null) a.show("No se pudo leer la pantalla.\n$out")
-                    else {
-                        fun scale(v: String) = v.toInt() * percent / 100
-                        // El DPI sube igual que la resolución para que todo conserve su tamaño.
-                        a.risky("wm size ${scale(size.groupValues[1])}x${scale(size.groupValues[2])}; " +
-                            "wm density ${scale(dpi.groupValues[1])}", "wm size reset; wm density reset")
-                    }
+    /** Resolución de toda la pantalla, en píxeles. Las propias quedan guardadas. */
+    private fun screen(a: Activity, root: LinearLayout, refresh: () -> Unit) {
+        root.title("Resolución de pantalla")
+        root.note("Más píxeles se ve más nítido pero puede bajar los FPS. Volvé a Normal al terminar.")
+        root.button("Elegir resolución") {
+            withScreen(a) { w, h, _ ->
+                // Mismas proporciones que tu pantalla, para que no se deforme.
+                val list = listOf(720, 900, 1080, 1260, 1440, 1600).map { it to it * h / w / 2 * 2 }
+                a.pick(list.map { (x, y) -> "${x}x$y" + if (x == w) " (nativa)" else "" }) { i ->
+                    applySize(a, list[i].first, list[i].second)
                 }
+            }
+        }
+        val saved = prefs(a).getStringSet("sizes", emptySet())!!.toSet()
+        fun store(set: Set<String>) { prefs(a).edit().putStringSet("sizes", set).apply(); refresh() }
+        saved.sorted().forEach { v ->
+            root.button(v) {
+                a.pick(listOf("Aplicar", "Borrar")) { i ->
+                    if (i == 1) store(saved - v)
+                    else parse(v)?.let { (x, y) -> applySize(a, x, y) }
+                }
+            }
+        }
+        root.button("Agregar mi resolución") {
+            a.ask("Ancho x alto, ej. 1080x1920") { v ->
+                val size = parse(v.lowercase().replace(" ", ""))
+                if (size == null) a.toast("Formato no válido")
+                else { store(saved + "${size.first}x${size.second}"); applySize(a, size.first, size.second) }
             }
         }
         root.button("Normal") { a.exec("wm size reset; wm density reset") }
     }
 
+    private fun parse(v: String): Pair<Int, Int>? {
+        val m = Regex("(\\d{3,4})x(\\d{3,4})").matchEntire(v) ?: return null
+        val (w, h) = m.destructured
+        return (w.toInt() to h.toInt()).takeIf { it.first in 480..3840 && it.second in 480..3840 }
+    }
+
+    /** Lee ancho, alto y DPI físicos del panel. */
+    private fun withScreen(a: Activity, f: (Int, Int, Int) -> Unit) = a.bg("wm size; wm density") { out ->
+        val size = Regex("Physical size: (\\d+)x(\\d+)").find(out)
+        val dpi = Regex("Physical density: (\\d+)").find(out)
+        if (size == null || dpi == null) a.show("No se pudo leer la pantalla.\n$out")
+        else f(size.groupValues[1].toInt(), size.groupValues[2].toInt(), dpi.groupValues[1].toInt())
+    }
+
+    private fun applySize(a: Activity, w: Int, h: Int) = withScreen(a) { nativeW, _, nativeDpi ->
+        // El DPI acompaña al ancho para que todo conserve su tamaño.
+        a.risky("wm size ${w}x$h; wm density ${nativeDpi * w / nativeW}", "wm size reset; wm density reset")
+    }
+
     fun build(a: Activity, root: LinearLayout, refresh: () -> Unit) {
-        screen(a, root)
+        screen(a, root, refresh)
         root.title("Resolución por juego")
         root.note("El juego se cierra al aplicar. No todos los juegos ni teléfonos lo respetan.")
         root.button("Elegir juego") {
