@@ -2,6 +2,7 @@ package com.droxm.utilities
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -58,16 +59,23 @@ class MainActivity : Activity() {
         }
         toggle("Animaciones rápidas (0.5x)", "settings get global window_animation_scale", { it == "0.5" }, Shell.anim("0.5"), Shell.anim("1"))
         toggle("Modo oscuro", "cmd uimode night", { it.endsWith("yes") }, "cmd uimode night yes", "cmd uimode night no")
-        toggle("Modo juego (Hz máx. + rendimiento)", null, { getSharedPreferences("p", MODE_PRIVATE).getBoolean("game", false) },
+        toggle("Modo juego (Hz máx. + rendimiento)", Shell.GAME_CHECK, { it == "1" },
             Shell.game(true, rates.last()), Shell.game(false, rates.last())) {
             getSharedPreferences("p", MODE_PRIVATE).edit().putBoolean("game", it).apply() }
     }
 
     private fun captures() {
         title("Capturas")
-        button("Captura segura en 5 s") {
-            toast("Andá a la app que querés capturar")
-            exec(SecureCapture.command(applicationInfo.sourceDir, 5))
+        val prefs = getSharedPreferences("p", MODE_PRIVATE)
+        val sw = Switch(this).apply { text = "Notificación con botón de captura"; textSize = 16f; setPadding(0, 24, 0, 24) }
+        add(sw)
+        sw.isChecked = prefs.getBoolean("shot", false)
+        if (sw.isChecked) Capture.showButton(this)
+        sw.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("shot", on).apply()
+            if (!on) Capture.hideButton(this)
+            // Shizuku puede dar el permiso de notificaciones sin preguntar.
+            else bg("pm grant $packageName android.permission.POST_NOTIFICATIONS") { Capture.showButton(this) }
         }
     }
 
@@ -79,8 +87,21 @@ class MainActivity : Activity() {
                 pick(list) { manage(list[it]) }
             }
         }
+        button("Instalar APK / APKS / XAPK") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
+        }
         button("Restaurar app desinstalada") { ask("Nombre del paquete", false) { if (valid(it)) exec("cmd package install-existing $it") } }
         button("Limpiar caché de todas las apps") { exec("pm trim-caches 999G") }
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        val uri = data?.data
+        if (req != 2 || res != RESULT_OK || uri == null) return
+        toast("Instalando…")
+        Thread {
+            val r = Installer.install(applicationContext, uri)
+            runOnUiThread { if (!isDestroyed) show(r) }
+        }.start()
     }
 
     private fun manage(p: String) {
@@ -119,9 +140,7 @@ class MainActivity : Activity() {
             "cmd connectivity airplane-mode enable", "cmd connectivity airplane-mode disable")
         toggle("NFC", "dumpsys nfc | grep -m1 mState", { it.endsWith("=on") }, "svc nfc enable", "svc nfc disable")
         toggle("Bloquear anuncios (DNS AdGuard)", "settings get global private_dns_specifier; settings get global private_dns_mode",
-            { "adguard" in it && it.endsWith("hostname") },
-            "settings put global private_dns_specifier dns.adguard-dns.com; settings put global private_dns_mode hostname",
-            "settings put global private_dns_mode opportunistic")
+            { "adguard" in it && it.endsWith("hostname") }, Shell.adblock(true), Shell.adblock(false))
     }
 
     private fun terminal() {
@@ -142,12 +161,27 @@ class MainActivity : Activity() {
     private fun exec(cmd: String) = bg(cmd) { if (it.isNotBlank()) show(it) else toast("Hecho") }
     private fun show(s: String) { AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK", null).show() }
 
-    private fun toggle(label: String, check: String?, isOn: (String) -> Boolean, on: String, off: String, save: (Boolean) -> Unit = {}) {
+    /** Después de cambiar, vuelve a leer el estado real: si falló, el switch regresa y avisa. */
+    private fun toggle(label: String, check: String, isOn: (String) -> Boolean, on: String, off: String, save: (Boolean) -> Unit = {}) {
         val sw = Switch(this).apply { text = label; textSize = 16f; setPadding(0, 24, 0, 24) }
         add(sw)
-        fun listen() = sw.setOnCheckedChangeListener { _, v -> save(v); exec(if (v) on else off) }
-        if (check == null) { sw.isChecked = isOn(""); listen() }
-        else bg(check) { sw.isChecked = isOn(it); listen() }
+        fun listen() {
+            sw.setOnCheckedChangeListener { _, v ->
+                sw.isEnabled = false
+                bg((if (v) on else off) + "\nsleep 1.5") { out ->
+                    bg(check) { state ->
+                        val real = isOn(state)
+                        sw.setOnCheckedChangeListener(null)
+                        sw.isChecked = real
+                        sw.isEnabled = true
+                        save(real)
+                        if (real != v) show("No se pudo cambiar \"$label\".\n$out".trim()) else toast("Listo")
+                        listen()
+                    }
+                }
+            }
+        }
+        bg(check) { sw.isChecked = isOn(it); save(isOn(it)); listen() }
     }
 
     private fun ask(hint: String, number: Boolean, ok: (String) -> Unit) {

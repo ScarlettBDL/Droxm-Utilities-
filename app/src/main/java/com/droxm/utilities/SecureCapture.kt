@@ -13,6 +13,8 @@ import kotlin.system.exitProcess
  */
 object SecureCapture {
 
+    const val OK = "Captura guardada en "
+
     /** Comando de shell: espera [delay] segundos y guarda el PNG en Pictures/Screenshots. */
     fun command(apk: String, delay: Int): String {
         val dir = "/sdcard/Pictures/Screenshots"
@@ -24,7 +26,8 @@ object SecureCapture {
     fun main(args: Array<String>) {
         try {
             save(capture(), File(args[0]))
-            println("Captura guardada en ${args[0]}")
+            check(File(args[0]).length() > 0) { "El archivo quedó vacío" }
+            println(OK + args[0])
             exitProcess(0)
         } catch (e: Throwable) {
             println("No se pudo capturar: ${e.cause ?: e}")
@@ -46,7 +49,10 @@ object SecureCapture {
             builderClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         }
         listOf("setCaptureSecureLayers", "setAllowProtected").forEach { name ->
-            builderClass.methods.first { it.name == name && it.parameterCount == 1 }.invoke(builder, true)
+            val method = builderClass.methods.firstOrNull { it.name == name && it.parameterCount == 1 }
+            // setAllowProtected no existe en todas las versiones.
+            if (method != null) method.invoke(builder, true)
+            else check(name != "setCaptureSecureLayers") { "Esta versión de Android no tiene $name" }
         }
         val captureArgs = builderClass.methods.first { it.name == "build" && it.parameterCount == 0 }.invoke(builder)
         val listener = api.getMethod("createSyncCaptureListener").invoke(null)!!
