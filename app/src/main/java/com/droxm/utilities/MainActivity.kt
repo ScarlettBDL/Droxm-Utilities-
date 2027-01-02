@@ -116,6 +116,9 @@ class MainActivity : Activity() {
         button("Gestionar una app") {
             AppPicker.show(this, "Apps", mark = { if (it.enabled) "" else "❄️" }) { manage(it.packageName) }
         }
+        button("Ver logs de una app") {
+            AppPicker.show(this, "Logs") { Logs.show(this, it) }
+        }
         button("Instalar APK / APKS / XAPK") {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
         }

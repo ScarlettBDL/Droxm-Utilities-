@@ -66,7 +66,7 @@ class FilesActivity : Activity() {
     private lateinit var toolbar: LinearLayout
     private lateinit var chips: HorizontalScrollView
     private lateinit var grid: GridView
-    private lateinit var bottom: LinearLayout
+    private lateinit var bottomBox: LinearLayout
     private lateinit var fabs: LinearLayout
     private var titleBox: View? = null
 
@@ -88,7 +88,7 @@ class FilesActivity : Activity() {
         toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56) }
         chips = HorizontalScrollView(this).apply { visibility = View.GONE; setBackgroundColor(BAR) }
         grid = GridView(this).apply { setBackgroundColor(BACKGROUND); isFastScrollEnabled = true }
-        bottom = LinearLayout(this).apply { setBackgroundColor(BAR) }
+        bottomBox = LinearLayout(this).apply { setBackgroundColor(BAR) }
         fabs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         val body = FrameLayout(this).apply {
             addView(grid)
@@ -101,7 +101,7 @@ class FilesActivity : Activity() {
             addView(toolbar)
             addView(chips)
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(bottom)
+            addView(bottomBox)
         })
         grid.setOnItemClickListener { _, _, i, _ -> tap(shown[i]) }
         grid.setOnItemLongClickListener { _, _, i, _ -> shown[i]?.let { if (selecting) toggle(it) else actions(it) }; true }
@@ -460,8 +460,8 @@ class FilesActivity : Activity() {
     }
 
     private fun bottomBar() {
-        bottom.removeAllViews()
-        fun item(label: String, action: () -> Unit) = bottom.addView(
+        bottomBox.removeAllViews()
+        fun item(label: String, action: () -> Unit) = bottomBox.addView(
             text(label, 14f).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(14)); setOnClickListener { action() } },
             LinearLayout.LayoutParams(0, -2, 1f))
         if (selecting) {
